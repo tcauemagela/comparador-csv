@@ -1,27 +1,44 @@
 import streamlit as st
 import pandas as pd
-import os
-from pathlib import Path
+from io import StringIO
 
 st.set_page_config(page_title="Comparador de CSVs", layout="wide")
 
 st.title("Comparador de Arquivos CSV")
-st.markdown("Compare arquivos CSV entre duas pastas diferentes")
+st.markdown("Compare arquivos CSV entre dois grupos diferentes")
 
 col1, col2 = st.columns(2)
 
 with col1:
-    pasta_x = st.text_input("Caminho da Pasta X:", placeholder="C:\\caminho\\pasta_x")
+    st.subheader("Grupo A")
+    arquivos_a = st.file_uploader(
+        "Arraste os CSVs do Grupo A",
+        type=['csv'],
+        accept_multiple_files=True,
+        key="grupo_a"
+    )
 
 with col2:
-    pasta_y = st.text_input("Caminho da Pasta Y:", placeholder="C:\\caminho\\pasta_y")
+    st.subheader("Grupo B")
+    arquivos_b = st.file_uploader(
+        "Arraste os CSVs do Grupo B",
+        type=['csv'],
+        accept_multiple_files=True,
+        key="grupo_b"
+    )
 
 
-def listar_csvs(pasta):
-    """Lista todos os arquivos CSV em uma pasta"""
-    if not pasta or not os.path.exists(pasta):
-        return []
-    return [f for f in os.listdir(pasta) if f.lower().endswith('.csv')]
+def ler_csv(arquivo):
+    """Lê um arquivo CSV com diferentes encodings"""
+    try:
+        arquivo.seek(0)
+        return pd.read_csv(arquivo, encoding='utf-8')
+    except:
+        try:
+            arquivo.seek(0)
+            return pd.read_csv(arquivo, encoding='latin-1')
+        except Exception as e:
+            return None
 
 
 def comparar_dataframes(df1, df2):
@@ -76,8 +93,8 @@ def comparar_dataframes(df1, df2):
                                 resultado["detalhes"].append({
                                     "linha": idx + 1,
                                     "coluna": col,
-                                    "valor_x": val1,
-                                    "valor_y": val2
+                                    "valor_A": val1,
+                                    "valor_B": val2
                                 })
                 resultado["total_diferencas"] = diff_count
         except Exception as e:
@@ -86,110 +103,99 @@ def comparar_dataframes(df1, df2):
     return resultado
 
 
-if st.button("Comparar Pastas", type="primary"):
-    if not pasta_x or not pasta_y:
-        st.error("Por favor, informe os caminhos das duas pastas.")
-    elif not os.path.exists(pasta_x):
-        st.error(f"Pasta X não encontrada: {pasta_x}")
-    elif not os.path.exists(pasta_y):
-        st.error(f"Pasta Y não encontrada: {pasta_y}")
+if st.button("Comparar Arquivos", type="primary"):
+    if not arquivos_a or not arquivos_b:
+        st.error("Por favor, faça upload de arquivos CSV nos dois grupos.")
     else:
-        csvs_x = listar_csvs(pasta_x)
-        csvs_y = listar_csvs(pasta_y)
+        # Criar dicionários com nome do arquivo -> arquivo
+        dict_a = {f.name: f for f in arquivos_a}
+        dict_b = {f.name: f for f in arquivos_b}
+
+        nomes_a = set(dict_a.keys())
+        nomes_b = set(dict_b.keys())
 
         st.markdown("---")
 
         col1, col2, col3 = st.columns(3)
         with col1:
-            st.metric("CSVs na Pasta X", len(csvs_x))
+            st.metric("CSVs no Grupo A", len(nomes_a))
         with col2:
-            st.metric("CSVs na Pasta Y", len(csvs_y))
+            st.metric("CSVs no Grupo B", len(nomes_b))
         with col3:
-            arquivos_comuns = set(csvs_x) & set(csvs_y)
+            arquivos_comuns = nomes_a & nomes_b
             st.metric("Arquivos em comum", len(arquivos_comuns))
 
-        # Arquivos apenas em X
-        apenas_x = set(csvs_x) - set(csvs_y)
-        if apenas_x:
-            st.warning(f"Arquivos apenas na Pasta X: {', '.join(apenas_x)}")
+        # Arquivos apenas em A
+        apenas_a = nomes_a - nomes_b
+        if apenas_a:
+            st.warning(f"Arquivos apenas no Grupo A: {', '.join(sorted(apenas_a))}")
 
-        # Arquivos apenas em Y
-        apenas_y = set(csvs_y) - set(csvs_x)
-        if apenas_y:
-            st.warning(f"Arquivos apenas na Pasta Y: {', '.join(apenas_y)}")
+        # Arquivos apenas em B
+        apenas_b = nomes_b - nomes_a
+        if apenas_b:
+            st.warning(f"Arquivos apenas no Grupo B: {', '.join(sorted(apenas_b))}")
 
         st.markdown("---")
         st.subheader("Resultado da Comparação")
 
         if not arquivos_comuns:
-            st.info("Nenhum arquivo CSV com nome igual nas duas pastas.")
+            st.info("Nenhum arquivo CSV com nome igual nos dois grupos.")
         else:
             resultados = []
 
-            for arquivo in sorted(arquivos_comuns):
-                caminho_x = os.path.join(pasta_x, arquivo)
-                caminho_y = os.path.join(pasta_y, arquivo)
+            for nome_arquivo in sorted(arquivos_comuns):
+                df_a = ler_csv(dict_a[nome_arquivo])
+                if df_a is None:
+                    st.error(f"Erro ao ler {nome_arquivo} do Grupo A")
+                    continue
 
-                try:
-                    df_x = pd.read_csv(caminho_x, encoding='utf-8')
-                except:
-                    try:
-                        df_x = pd.read_csv(caminho_x, encoding='latin-1')
-                    except Exception as e:
-                        st.error(f"Erro ao ler {arquivo} da Pasta X: {e}")
-                        continue
+                df_b = ler_csv(dict_b[nome_arquivo])
+                if df_b is None:
+                    st.error(f"Erro ao ler {nome_arquivo} do Grupo B")
+                    continue
 
-                try:
-                    df_y = pd.read_csv(caminho_y, encoding='utf-8')
-                except:
-                    try:
-                        df_y = pd.read_csv(caminho_y, encoding='latin-1')
-                    except Exception as e:
-                        st.error(f"Erro ao ler {arquivo} da Pasta Y: {e}")
-                        continue
-
-                resultado = comparar_dataframes(df_x, df_y)
-                resultado["arquivo"] = arquivo
-                resultado["linhas_x"] = len(df_x)
-                resultado["linhas_y"] = len(df_y)
-                resultado["colunas_x"] = len(df_x.columns)
-                resultado["colunas_y"] = len(df_y.columns)
+                resultado = comparar_dataframes(df_a, df_b)
+                resultado["arquivo"] = nome_arquivo
+                resultado["linhas_a"] = len(df_a)
+                resultado["linhas_b"] = len(df_b)
+                resultado["colunas_a"] = len(df_a.columns)
+                resultado["colunas_b"] = len(df_b.columns)
                 resultados.append(resultado)
 
             # Exibir resultados
             for res in resultados:
                 if res["colunas_iguais"] and res["linhas_iguais"] and res.get("dados_iguais", False):
-                    status = "✅ IDÊNTICO"
-                    color = "green"
+                    status = "IDENTICO"
+                    icon = ":white_check_mark:"
                 else:
-                    status = "❌ DIFERENTE"
-                    color = "red"
+                    status = "DIFERENTE"
+                    icon = ":x:"
 
-                with st.expander(f"{status} - {res['arquivo']}", expanded=not res.get("dados_iguais", False)):
+                with st.expander(f"{icon} {status} - {res['arquivo']}", expanded=not res.get("dados_iguais", False)):
                     col1, col2 = st.columns(2)
 
                     with col1:
-                        st.markdown("**Pasta X:**")
-                        st.write(f"- Linhas: {res['linhas_x']}")
-                        st.write(f"- Colunas: {res['colunas_x']}")
+                        st.markdown("**Grupo A:**")
+                        st.write(f"- Linhas: {res['linhas_a']}")
+                        st.write(f"- Colunas: {res['colunas_a']}")
 
                     with col2:
-                        st.markdown("**Pasta Y:**")
-                        st.write(f"- Linhas: {res['linhas_y']}")
-                        st.write(f"- Colunas: {res['colunas_y']}")
+                        st.markdown("**Grupo B:**")
+                        st.write(f"- Linhas: {res['linhas_b']}")
+                        st.write(f"- Colunas: {res['colunas_b']}")
 
                     if not res["colunas_iguais"]:
                         if res["colunas_apenas_df1"]:
-                            st.warning(f"Colunas apenas em X: {res['colunas_apenas_df1']}")
+                            st.warning(f"Colunas apenas em A: {res['colunas_apenas_df1']}")
                         if res["colunas_apenas_df2"]:
-                            st.warning(f"Colunas apenas em Y: {res['colunas_apenas_df2']}")
+                            st.warning(f"Colunas apenas em B: {res['colunas_apenas_df2']}")
 
                     if not res["linhas_iguais"]:
                         diff = res["diff_linhas"]
                         if diff > 0:
-                            st.info(f"Pasta X tem {diff} linhas a mais")
+                            st.info(f"Grupo A tem {diff} linhas a mais")
                         else:
-                            st.info(f"Pasta Y tem {abs(diff)} linhas a mais")
+                            st.info(f"Grupo B tem {abs(diff)} linhas a mais")
 
                     if res.get("detalhes"):
                         st.markdown("**Primeiras diferenças encontradas:**")
@@ -207,6 +213,6 @@ if st.button("Comparar Pastas", type="primary"):
 
             col1, col2 = st.columns(2)
             with col1:
-                st.metric("Arquivos Idênticos", identicos)
+                st.metric("Arquivos Identicos", identicos)
             with col2:
                 st.metric("Arquivos Diferentes", diferentes)
